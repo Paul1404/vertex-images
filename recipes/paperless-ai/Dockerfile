@@ -1,10 +1,13 @@
 FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
 
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
-    && rm -rf /usr/local/lib/python3.13/site-packages/pip \
-       /usr/local/lib/python3.13/site-packages/pip-*.dist-info \
-       /usr/local/lib/python3.13/ensurepip \
-    && rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.13
+    && PYTHON_VERSION="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')" \
+    && PYTHON_SITE_PACKAGES="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+    && rm -rf "$PYTHON_SITE_PACKAGES/pip" \
+       "$PYTHON_SITE_PACKAGES"/pip-*.dist-info \
+       "/usr/local/lib/python${PYTHON_VERSION}/ensurepip" \
+    && rm -f /usr/local/bin/pip /usr/local/bin/pip3 "/usr/local/bin/pip${PYTHON_VERSION}" \
+    && ! python3 -c 'import pip' >/dev/null 2>&1
 
 RUN python3 - <<'PY'
 import hashlib, pathlib, tarfile, urllib.request
