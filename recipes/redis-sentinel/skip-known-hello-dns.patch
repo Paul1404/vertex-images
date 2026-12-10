@@ -1,0 +1,22 @@
+diff --git a/src/sentinel.c b/src/sentinel.c
+index 372e4b6..ec873a2 100644
+--- a/src/sentinel.c
++++ b/src/sentinel.c
+@@ -2881,8 +2881,15 @@ void sentinelProcessHelloMessage(char *hello, int hello_len) {
+         /* First, try to see if we already have this sentinel. */
+         port = atoi(token[1]);
+         master_port = atoi(token[6]);
+-        si = getSentinelRedisInstanceByAddrAndRunID(
+-                        master->sentinels,token[0],port,token[2]);
++        /* An unchanged peer identity already matches by hostname and port.
++         * Skip blocking DNS here. Reconnect still resolves the current IP. */
++        si = sentinel.resolve_hostnames ? dictFetchValue(master->sentinels, token[2]) : NULL;
++        if (!si || !si->runid || strcmp(si->runid, token[2]) ||
++            si->addr->port != port || strcasecmp(si->addr->hostname, token[0]))
++        {
++            si = getSentinelRedisInstanceByAddrAndRunID(
++                            master->sentinels,token[0],port,token[2]);
++        }
+         current_epoch = strtoull(token[3],NULL,10);
+         master_config_epoch = strtoull(token[7],NULL,10);
+ 

@@ -1,0 +1,124 @@
+name: redis-sentinel
+on:
+  pull_request:
+    paths:
+      - recipes/redis-sentinel/**
+      - .github/workflows/redis-sentinel.yml
+      - scripts/check-image-vulnerabilities.py
+  push:
+    branches: [main]
+    paths:
+      - recipes/redis-sentinel/**
+      - .github/workflows/redis-sentinel.yml
+      - scripts/check-image-vulnerabilities.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: redis/redis
+          ref: 1a2574ce1551d3de6e0b4a56756c0fdbc6659e4f
+          path: source
+          persist-credentials: false
+      - name: Apply the Sentinel peer lookup patch
+        run: |
+          test "$(git -C source rev-parse HEAD)" = 1a2574ce1551d3de6e0b4a56756c0fdbc6659e4f
+          git -C source apply ../recipes/redis-sentinel/skip-known-hello-dns.patch
+          rm -rf source/.git
+      - name: Build and test image
+        run: |
+          docker build --platform linux/amd64 --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "net.pdcd.redis-sentinel.source=1a2574ce1551d3de6e0b4a56756c0fdbc6659e4f" \
+            --file recipes/redis-sentinel/Dockerfile --tag vertex-redis-sentinel-tested .
+          docker run --rm vertex-redis-sentinel-tested --version | grep -F 'v=8.10.3'
+      - name: Scan image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.1
+          image-ref: vertex-redis-sentinel-tested
+          scanners: vuln
+          format: json
+          output: image-vulnerabilities.json
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: '0'
+          timeout: 10m
+      - name: Retain scan report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: redis-sentinel-vulnerability-report
+          path: image-vulnerabilities.json
+          if-no-files-found: warn
+          retention-days: 14
+      - run: python3 scripts/check-image-vulnerabilities.py image-vulnerabilities.json
+      - name: Save tested image
+        run: docker save vertex-redis-sentinel-tested | gzip -1 > "$RUNNER_TEMP/redis-sentinel.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tested-redis-sentinel
+          path: ${{ runner.temp }}/redis-sentinel.tar.gz
+          retention-days: 1
+  publish:
+    needs: build
+    if: github.repository == 'Paul1404/vertex-images' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: tested-redis-sentinel
+          path: ${{ runner.temp }}
+      - name: Publish tested image
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          verify_recipe() {
+            git fetch --no-tags origin main
+            git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+            git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- recipes/redis-sentinel .github/workflows/redis-sentinel.yml scripts/check-image-vulnerabilities.py
+          }
+          verify_recipe
+          gunzip -c "$RUNNER_TEMP/redis-sentinel.tar.gz" | docker load
+          test "$(docker inspect vertex-redis-sentinel-tested --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          test "$(docker inspect vertex-redis-sentinel-tested --format '{{index .Config.Labels "net.pdcd.redis-sentinel.source"}}')" = 1a2574ce1551d3de6e0b4a56756c0fdbc6659e4f
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/paul1404/vertex-redis-sentinel:hub-$GITHUB_SHA"
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            docker pull "$image"
+            test "$(docker inspect vertex-redis-sentinel-tested --format '{{.Id}}')" = "$(docker inspect "$image" --format '{{.Id}}')"
+          else
+            docker tag vertex-redis-sentinel-tested "$image"
+            verify_recipe
+            docker push "$image"
+          fi
+          verify_recipe
+          echo "digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')" >> "$GITHUB_OUTPUT"
+      - name: Attest image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/paul1404/vertex-redis-sentinel
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
