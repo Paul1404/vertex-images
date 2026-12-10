@@ -3,7 +3,7 @@ FROM upstream AS build
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential libssl-dev procps tcl
 COPY source /src
 WORKDIR /src
-RUN make -j"$(nproc)" BUILD_TLS=yes MALLOC=libc redis-server redis-cli redis-sentinel \
+RUN make -C src -j"$(nproc)" BUILD_TLS=yes MALLOC=libc OPTIMIZATION=-O2 redis-cli redis-sentinel \
     && ./runtest-sentinel --single 05-manual --single 06-ckquorum --single 08-hostname-conf
 FROM upstream
 COPY --from=build /src/src/redis-server /usr/local/bin/redis-server
