@@ -2,6 +2,7 @@ FROM caddy:2.11.9-builder-alpine@sha256:646fee578e680989ca5c7fd1ce6f1de574d19fd7
 
 RUN xcaddy build v2.11.9 \
     --replace github.com/go-jose/go-jose/v4=github.com/go-jose/go-jose/v4@v4.1.6 \
+    --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
     --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
     --output /usr/bin/caddy
 
