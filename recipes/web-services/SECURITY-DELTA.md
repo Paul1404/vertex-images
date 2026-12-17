@@ -12,7 +12,7 @@ These image scans cover files inside the image. They do not update or scan persi
 
 ## Historical Caddy fixtures
 
-The three retired origin fixtures use the official Caddy 2.11.9 patch release. Pinned builder and runtime images compile Caddy with Go 1.27.4 and xcaddy 0.4.7. Module-wide replacements select go-jose/v4 4.1.6, klauspost/compress 1.20.2 and x/net 0.62.0; the runtime stage upgrades Alpine packages. Recheck the replacements on Caddy updates.
+The three retired origin fixtures use the official Caddy 2.11.9 patch release. Pinned builder and runtime images compile Caddy with Go 1.27.5 and xcaddy 0.4.7. Module-wide replacements select go-jose/v4 4.1.6, klauspost/compress 1.20.2 and x/net 0.64.0; the runtime stage upgrades Alpine packages. Recheck the replacements on Caddy updates.
 
 References: [official REDAXO image](https://github.com/FriendsOfREDAXO/docker-redaxo), [official Caddy images](https://hub.docker.com/_/caddy), [Caddy 2.11.9 release](https://github.com/caddyserver/caddy/releases/tag/v2.11.9), [Caddy dependencies](https://github.com/caddyserver/caddy/blob/v2.11.9/go.mod).
 
