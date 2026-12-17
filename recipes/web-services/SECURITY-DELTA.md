@@ -6,7 +6,7 @@
 
 The three application Dockerfiles update Debian packages on each reviewed commit. `cms.yml` passes that commit as `SECURITY_REBUILD`, invalidating the package-update layer when the recipe changes.
 
-The WordPress images retain the `wordpress:7.1.3` base and their PHP, theme and prefork contracts. REDAXO uses the official stable image at digest `34144244f37dcd410e59437219a4425fab8a506bb4e12cf3892985c127e1cbd3` (REDAXO 5.21.6, PHP 8.4). It bundles Symfony 7.4.21.
+Both WordPress Dockerfiles select the upstream base for new installations. Existing sites keep their core files on the persistent web root. REDAXO uses the official stable image at digest `34144244f37dcd410e59437219a4425fab8a506bb4e12cf3892985c127e1cbd3` (REDAXO 5.21.6, PHP 8.4). It bundles Symfony 7.4.21.
 
 These image scans cover files inside the image. They do not update or scan persisted CMS cores, plugins, add-ons, media, content or databases. Entrypoints continue to preserve those volumes and refresh only files owned by the image. Runtime updates require a separate backup and application verification.
 
