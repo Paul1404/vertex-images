@@ -18,6 +18,9 @@ CMS contexts are in `recipes/web-services`. Run
 `bash recipes/web-services/source-checks.sh` and the affected image fixtures.
 `cms.yml` requires source/secret checks and all six image checks before publishing.
 Keep those PR check names. Historical origins are test fixtures, not deployments.
+For WordPress, verify the Fleet image digest and the mounted core separately.
+Read only the `$wp_version` assignment in `/var/www/html/wp-includes/version.php`.
+The image tag describes the initial install and can differ from the live core.
 `cms-image.yml` publishes the tested archives, signatures and recovery assets.
 
 The Paperless AI adapter is in `recipes/paperless-ai`. Run
