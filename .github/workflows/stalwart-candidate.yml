@@ -28,9 +28,10 @@ jobs:
           git -C source apply --check ../candidates/stalwart/relay-dns-retry.patch
           git -C source apply ../candidates/stalwart/relay-dns-retry.patch
           rm -rf source/.git
+      - run: python3 -m unittest discover -s candidates/stalwart -v
       - name: Build and test image
         run: |
-          docker build --platform linux/amd64 --provenance=false \
+          BUILDX_METADATA_PROVENANCE=max docker buildx build --load --metadata-file "$RUNNER_TEMP/build.json" --platform linux/amd64 --provenance=false \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "net.pdcd.stalwart.source=711a43325094162de8aec4ad58bd404d1018ddf8" \
@@ -61,6 +62,7 @@ jobs:
       - name: Save tested image
         run: |
           cd "$RUNNER_TEMP"
+          jq -e '."buildx.build.provenance".materials | length > 0' build.json
           docker save vertex-mail-candidate -o candidate.tar
           docker inspect vertex-mail-candidate --format '{{.Id}}' > config-id
           tar -xOf candidate.tar index.json | jq -er '.manifests | select(length == 1) | .[0].digest' > digest
@@ -68,6 +70,7 @@ jobs:
           tar -xOf candidate.tar "blobs/sha256/$manifest" > manifest.json
           echo "$manifest  manifest.json" | sha256sum -c -
           test "$(jq -r .config.digest manifest.json)" = "$(cat config-id)"
+          test "$(jq -r '."containerimage.config.digest"' build.json)" = "$(cat config-id)"
           gzip -1 candidate.tar
           sha256sum candidate.tar.gz > SHA256SUMS
           cat digest config-id SHA256SUMS
@@ -76,6 +79,7 @@ jobs:
           name: candidate-only
           path: |
             ${{ runner.temp }}/candidate.tar.gz
+            ${{ runner.temp }}/build.json
             ${{ runner.temp }}/digest
             ${{ runner.temp }}/config-id
             ${{ runner.temp }}/SHA256SUMS
