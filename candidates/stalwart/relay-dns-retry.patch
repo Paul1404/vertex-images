@@ -1,0 +1,80 @@
+diff --git a/crates/smtp/src/outbound/lookup.rs b/crates/smtp/src/outbound/lookup.rs
+index 1dfa491..e6590e5 100644
+--- a/crates/smtp/src/outbound/lookup.rs
++++ b/crates/smtp/src/outbound/lookup.rs
+@@ -151,23 +151,7 @@ impl DnsLookup for Server {
+                 .await
+                 .map_err(|err| {
+                     if let mail_auth::Error::Dns(mail_auth::DnsError::RecordNotFound(_)) = &err {
+-                        if matches!(
+-                            remote_host,
+-                            NextHop::MX {
+-                                is_implicit: true,
+-                                ..
+-                            }
+-                        ) {
+-                            Status::PermanentFailure(Box::new(ErrorDetails {
+-                                entity: remote_host.hostname().into(),
+-                                details: Error::DnsError("no MX record found.".into()),
+-                            }))
+-                        } else {
+-                            Status::PermanentFailure(Box::new(ErrorDetails {
+-                                entity: remote_host.hostname().into(),
+-                                details: Error::ConnectionError("record not found for MX".into()),
+-                            }))
+-                        }
++                        missing_address(remote_host)
+                     } else {
+                         Status::TemporaryFailure(Box::new(ErrorDetails {
+                             entity: remote_host.hostname().into(),
+@@ -295,3 +279,50 @@ impl ToNextHop for RecordSet<Mx> {
+         }
+     }
+ }
++
++fn missing_address(hop: &NextHop<'_>) -> Status<HostResponse<Box<str>>, ErrorDetails> {
++    let entity = hop.hostname().into();
++    match hop {
++        NextHop::Relay(_) => Status::TemporaryFailure(Box::new(ErrorDetails {
++            entity,
++            details: Error::ConnectionError("relay address record not found".into()),
++        })),
++        NextHop::MX { is_implicit, .. } => Status::PermanentFailure(Box::new(ErrorDetails {
++            entity,
++            details: if *is_implicit {
++                Error::DnsError("no MX record found.".into())
++            } else {
++                Error::ConnectionError("record not found for MX".into())
++            },
++        })),
++    }
++}
++
++#[cfg(test)]
++#[test]
++fn vertex_missing_address() {
++    use common::config::{server::ServerProtocol, smtp::queue::{RelayConfig, RelayTlsConnectors}};
++    let relay = RelayConfig {
++        address: HostOrIp::Host("ses.example.invalid".into()),
++        port: 587,
++        protocol: ServerProtocol::Smtp,
++        auth: None,
++        tls_implicit: false,
++        tls_allow_invalid_certs: false,
++        tls_connectors: RelayTlsConnectors::Default,
++    };
++    assert!(matches!(missing_address(&NextHop::Relay(&relay)), Status::TemporaryFailure(_)));
++    let config = MxConfig {
++        max_mx: 1,
++        max_multi_homed: 1,
++        ip_lookup_strategy: IpLookupStrategy::Ipv4thenIpv6,
++    };
++    for is_implicit in [true, false] {
++        let hop = NextHop::MX {
++            is_implicit, host: "mx.example.invalid", config: &config,
++            dnssec_status: DnssecStatus::Indeterminate,
++        };
++        let Status::PermanentFailure(error) = missing_address(&hop) else { panic!() };
++        assert_eq!(matches!(error.details, Error::DnsError(_)), is_implicit);
++    }
++}

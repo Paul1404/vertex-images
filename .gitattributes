@@ -1,1 +1,2 @@
 recipes/stalwart/*.patch whitespace=-blank-at-eol
+candidates/stalwart/*.patch whitespace=-blank-at-eol
