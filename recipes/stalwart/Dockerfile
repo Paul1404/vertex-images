@@ -5,15 +5,13 @@ RUN curl -fsSL --retry 3 -o /tmp/rust.tar.xz https://static.rust-lang.org/dist/r
     && mkdir /tmp/rust && tar -xJf /tmp/rust.tar.xz --strip-components=1 -C /tmp/rust \
     && /tmp/rust/install.sh --prefix=/opt/rust --without=rust-docs \
     && rm -rf /tmp/rust /tmp/rust.tar.xz
-RUN git config --global url.https://github.com/open-telemetry/opentelemetry-rust.insteadOf https://github.com/stalwartlabs/opentelemetry-rust
 ENV PATH=/opt/rust/bin:$PATH CARGO_NET_GIT_FETCH_WITH_CLI=true CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 WORKDIR /build/stalwart
-COPY source/ ./
-RUN cargo build --locked -p stalwart --no-default-features --features sqlite,enterprise \
-    && STORE=Sqlite STALWART_LEGACY_PASSWORD_IMPORT=1 cargo test --locked -p tests --no-default-features --features sqlite --test legacy_password -- --test-threads=1 \
-    && STORE=Sqlite cargo test --locked -p tests --no-default-features --features sqlite --test legacy_password -- --test-threads=1 \
-    && python3 -m unittest discover -s tools -p test_legacy_password_import.py -v \
-    && cargo build --locked --release -p stalwart --features postgres,redis,s3
+COPY . ./
+RUN cargo test --locked -p common -p smtp --features enterprise --lib vertex_ --no-run
+RUN --network=none cargo test --frozen -p common --features enterprise --lib vertex_passwords | tee /tmp/auth && grep -F '1 passed; 0 failed' /tmp/auth
+RUN --network=none cargo test --frozen -p smtp --features enterprise --lib vertex_missing_address | tee /tmp/dns && grep -F '1 passed; 0 failed' /tmp/dns
+RUN cargo build --locked --release -p stalwart --features postgres,redis,s3,keep
 
 FROM docker.io/rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8
 RUN dnf -y upgrade && dnf -y install libstdc++ libgcc ca-certificates libcap && dnf clean all

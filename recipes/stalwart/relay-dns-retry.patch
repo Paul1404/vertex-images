@@ -1,19 +1,105 @@
+diff --git a/crates/smtp/src/outbound/delivery.rs b/crates/smtp/src/outbound/delivery.rs
+index 38894b4..bd653f6 100644
+--- a/crates/smtp/src/outbound/delivery.rs
++++ b/crates/smtp/src/outbound/delivery.rs
+@@ -1868,7 +1868,7 @@ impl MessageWrapper {
+         rcpt_idx: usize,
+         server: &Server,
+     ) {
+-        let needs_retry = matches!(&status, Status::TemporaryFailure(_) | Status::Scheduled);
++        let needs_retry = needs_delivery_retry(&status);
+         self.message.recipients[rcpt_idx].status = status;
+ 
+         if needs_retry {
+@@ -1900,3 +1900,7 @@ impl MessageWrapper {
+         }));
+     }
+ }
++
++pub(super) fn needs_delivery_retry(status: &Status<HostResponse<Box<str>>, ErrorDetails>) -> bool {
++    matches!(status, Status::TemporaryFailure(_) | Status::Scheduled)
++}
+diff --git a/crates/smtp/src/outbound/lookup.rs b/crates/smtp/src/outbound/lookup.rs
+index 1dfa491..6d723ae 100644
 --- a/crates/smtp/src/outbound/lookup.rs
 +++ b/crates/smtp/src/outbound/lookup.rs
-@@ -150,6 +150,16 @@
-                 )
+@@ -151,23 +151,7 @@ impl DnsLookup for Server {
                  .await
                  .map_err(|err| {
-+                    // A configured relay is infrastructure. Keep accepted mail queued
-+                    // through negative DNS answers until the normal retry deadline.
-+                    if matches!(remote_host, NextHop::Relay(_)) {
-+                        return Status::TemporaryFailure(ErrorDetails {
-+                            entity: remote_host.hostname().into(),
-+                            details: Error::ConnectionError(
-+                                format!("relay address lookup failed: {err}").into_boxed_str(),
-+                            ),
-+                        });
-+                    }
                      if let mail_auth::Error::Dns(mail_auth::DnsError::RecordNotFound(_)) = &err {
-                         if matches!(
-                             remote_host,
+-                        if matches!(
+-                            remote_host,
+-                            NextHop::MX {
+-                                is_implicit: true,
+-                                ..
+-                            }
+-                        ) {
+-                            Status::PermanentFailure(Box::new(ErrorDetails {
+-                                entity: remote_host.hostname().into(),
+-                                details: Error::DnsError("no MX record found.".into()),
+-                            }))
+-                        } else {
+-                            Status::PermanentFailure(Box::new(ErrorDetails {
+-                                entity: remote_host.hostname().into(),
+-                                details: Error::ConnectionError("record not found for MX".into()),
+-                            }))
+-                        }
++                        missing_address(remote_host)
+                     } else {
+                         Status::TemporaryFailure(Box::new(ErrorDetails {
+                             entity: remote_host.hostname().into(),
+@@ -295,3 +279,54 @@ impl ToNextHop for RecordSet<Mx> {
+         }
+     }
+ }
++
++fn missing_address(hop: &NextHop<'_>) -> Status<HostResponse<Box<str>>, ErrorDetails> {
++    let entity = hop.hostname().into();
++    match hop {
++        NextHop::Relay(_) => Status::TemporaryFailure(Box::new(ErrorDetails {
++            entity,
++            details: Error::ConnectionError("relay address record not found".into()),
++        })),
++        NextHop::MX { is_implicit, .. } => Status::PermanentFailure(Box::new(ErrorDetails {
++            entity,
++            details: if *is_implicit {
++                Error::DnsError("no MX record found.".into())
++            } else {
++                Error::ConnectionError("record not found for MX".into())
++            },
++        })),
++    }
++}
++
++#[cfg(test)]
++#[test]
++fn vertex_missing_address() {
++    use common::config::{server::ServerProtocol, smtp::queue::{RelayConfig, RelayTlsConnectors}};
++    let relay = RelayConfig {
++        address: HostOrIp::Host("ses.example.invalid".into()),
++        port: 587,
++        protocol: ServerProtocol::Smtp,
++        auth: None,
++        tls_implicit: false,
++        tls_allow_invalid_certs: false,
++        tls_connectors: RelayTlsConnectors::Default,
++    };
++    let miss = missing_address(&NextHop::Relay(&relay));
++    assert!(super::delivery::needs_delivery_retry(&miss));
++    assert!(matches!(miss, Status::TemporaryFailure(_)));
++    let config = MxConfig {
++        max_mx: 1,
++        max_multi_homed: 1,
++        ip_lookup_strategy: IpLookupStrategy::Ipv4thenIpv6,
++    };
++    for is_implicit in [true, false] {
++        let hop = NextHop::MX {
++            is_implicit, host: "mx.example.invalid", config: &config,
++            dnssec_status: DnssecStatus::Indeterminate,
++        };
++        let miss = missing_address(&hop);
++        assert!(!super::delivery::needs_delivery_retry(&miss));
++        let Status::PermanentFailure(error) = miss else { panic!() };
++        assert_eq!(matches!(error.details, Error::DnsError(_)), is_implicit);
++    }
++}

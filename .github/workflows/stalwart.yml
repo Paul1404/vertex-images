@@ -25,12 +25,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: stalwartlabs/stalwart
-          ref: aa47d8ef7bfba7200d3293198ac2592747b20e73
+          ref: 711a43325094162de8aec4ad58bd404d1018ddf8
           path: source
           persist-credentials: false
       - name: Apply the legacy-password patch
         run: |
-          test "$(git -C source rev-parse HEAD)" = aa47d8ef7bfba7200d3293198ac2592747b20e73
+          test "$(git -C source rev-parse HEAD)" = 711a43325094162de8aec4ad58bd404d1018ddf8
           git -C source apply --check ../recipes/stalwart/legacy-passwords.patch
           git -C source apply ../recipes/stalwart/legacy-passwords.patch
           git -C source apply --check ../recipes/stalwart/relay-dns-retry.patch
@@ -41,10 +41,10 @@ jobs:
           docker build --platform linux/amd64 --provenance=false \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "net.pdcd.stalwart.source=aa47d8ef7bfba7200d3293198ac2592747b20e73" \
-            --file recipes/stalwart/Dockerfile --tag vertex-stalwart-tested .
-          docker run --rm vertex-stalwart-tested --version | grep -Fx '0.16.27'
-          docker run --rm --entrypoint /bin/sh vertex-stalwart-tested -c 'getcap /usr/local/bin/stalwart | grep -F cap_net_bind_service'
+            --label "net.pdcd.stalwart.source=711a43325094162de8aec4ad58bd404d1018ddf8" \
+            --file recipes/stalwart/Dockerfile --tag vertex-stalwart-tested source
+          docker run --rm --network none vertex-stalwart-tested --version | grep -Fx '1.3.1'
+          docker run --rm --network none --entrypoint /bin/sh vertex-stalwart-tested -c 'getcap /usr/local/bin/stalwart | grep -F cap_net_bind_service'
       - name: Scan image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -106,7 +106,7 @@ jobs:
           verify_recipe
           gunzip -c "$RUNNER_TEMP/stalwart.tar.gz" | docker load
           test "$(docker inspect vertex-stalwart-tested --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
-          test "$(docker inspect vertex-stalwart-tested --format '{{index .Config.Labels "net.pdcd.stalwart.source"}}')" = aa47d8ef7bfba7200d3293198ac2592747b20e73
+          test "$(docker inspect vertex-stalwart-tested --format '{{index .Config.Labels "net.pdcd.stalwart.source"}}')" = 711a43325094162de8aec4ad58bd404d1018ddf8
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           image="ghcr.io/paul1404/vertex-stalwart:hub-$GITHUB_SHA"
           if docker manifest inspect "$image" >/dev/null 2>&1; then
